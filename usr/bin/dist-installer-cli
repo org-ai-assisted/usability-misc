@@ -785,8 +785,11 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/not_as_root.sh
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/root_cmd.sh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/root_cmd.sh
 ## Provides per_uid_runtime_mount_main, used to late-provision the flocker lock
-## dir before lockfile.sh self-locks (the inlined copy stays inert: its auto-run
-## guard also requires the 'per-uid-runtime-mount' basename).
+## dir before lockfile.sh self-locks. The inlined copy must stay inert (define
+## the function, never auto-run): set this marker before the inlined region so
+## its guard keeps it inert regardless of this host's name or how it is launched.
+## provision_flocker_lock_dir calls the function explicitly.
+per_uid_runtime_mount_no_autorun=1
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/per-uid-runtime-mount
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/per-uid-runtime-mount
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/ip_syntax.sh
@@ -5333,7 +5336,7 @@ run_installer() {
 ## root shell so the self-contained standalone needs no per-uid-runtime-mount on
 ## PATH. Root-owned-parent threat model preserved: only root creates the entry.
 provision_flocker_lock_dir() {
-  local flocker_base flocker_dir
+  local flocker_base flocker_dir flocker_provision_prog
   flocker_base="${FLOCKER_RUN_DIR_BASE:-/run/flocker}"
   flocker_dir="${flocker_base}/${EUID}"
   ## Already present and caller-owned (session drop-in or a prior run): no sudo.
@@ -5344,8 +5347,18 @@ provision_flocker_lock_dir() {
   if [ "${EUID}" = "0" ]; then
     return 0
   fi
+  ## Pass the base + uid as POSITIONAL ARGS ("$1"/"$2"), never spliced into the
+  ## program text: FLOCKER_RUN_DIR_BASE is an env override, so interpolating it
+  ## into the root 'bash -c' would let shell metacharacters run AS ROOT. As args
+  ## they are data; per_uid_runtime_mount_main's own --path/--uid validation
+  ## rejects a bad value with a clean error. The declare -f body is our own code.
+  flocker_provision_prog="$(declare -f per_uid_runtime_mount_main run_base_is_sane)"
+  ## SC2016: "$1"/"$2" are the INNER 'bash -c' positional params (the base + uid
+  ## passed below), and must stay literal in this outer shell -- not expand here.
+  # shellcheck disable=SC2016
   root_cmd_loglevel="echo" dry_run_skip_commands=0 root_cmd bash -c \
-    "$(declare -f per_uid_runtime_mount_main run_base_is_sane); per_uid_runtime_mount_main --mkdir-only --path ${flocker_base} --uid ${EUID}"
+    "${flocker_provision_prog}"'; per_uid_runtime_mount_main --mkdir-only --path "$1" --uid "$2"' \
+    _ "${flocker_base}" "${EUID}"
 }
 
 
