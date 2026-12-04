@@ -7053,15 +7053,22 @@ check_signature_test() {
 }
 
 
-## Verify the SHA512 checksum manifest: every file it names must match. The
-## manifest is OpenPGP-signed (verified separately), and it lists the image by
-## its release-specific file name, so a passing check binds the verified image
-## to the requested version (a validly signed image of a different release is
-## rejected because its name is absent from the requested version's manifest).
+## Verify the SHA512 checksum manifest AND bind the REQUESTED image to it.
+## 'sha512sum --check' confirms every file the manifest NAMES matches, but not
+## that the manifest names the requested image: a validly-signed manifest for a
+## DIFFERENT release (naming another file that happens to be present in the
+## persistent download cache) would otherwise pass and permit a signed
+## wrong-version image. So additionally require the requested image's own bare
+## name to be a manifest entry; a wrong-version manifest lacks it. The sha512
+## hash is fixed-width (128 hex) + a 2-char separator ('  ' text or ' *'
+## binary), so the file name is the fixed slice from column 131 -- a simple
+## match, not an OpenPGP/checksum parser.
 check_hash() {
-  local shafile dir
+  local shafile image dir image_basename manifest_names
   shafile="${1}"
+  image="${2}"
   dir="$(dirname -- "${shafile}")"
+  image_basename="$(basename -- "${image}")"
   log info "Checking SHA512 checksum: '${shafile}'"
   ## 'checkhash' must run in the folder holding the named file: the manifest
   ## lists a bare file name, not a path.
@@ -7075,6 +7082,12 @@ check_hash() {
       || return 1
     popd >/dev/null
   fi
+  ## Version binding: the requested image's name must be listed in the manifest.
+  manifest_names="$(run_as_target_user cut -c131- -- "${shafile}")"
+  if ! grep --quiet --line-regexp --fixed-strings -- "${image_basename}" <<< "${manifest_names}"; then
+    log info "SHA512 Hash Verification: 'FAIL' - requested image '${image_basename}' not named in the signed manifest (wrong-version manifest?)."
+    return 1
+  fi
   log info "SHA512 Hash Verification: 'success'"
 }
 
@@ -7082,14 +7095,15 @@ check_hash() {
 ## Confirm the checker rejects a tampered manifest: corrupt a throwaway copy and
 ## expect a non-zero exit code.
 check_hash_test() {
-  local shafile selftest_file
-  shafile="${directory_prefix}/${guest_file}.${guest_file_ext}.sha512sums"
+  local shafile image selftest_file
+  image="${directory_prefix}/${guest_file}.${guest_file_ext}"
+  shafile="${image}.sha512sums"
   selftest_file="${shafile}.test"
   log info "Unit testing checksum, expecting non-zero exit code."
   run_as_target_user "${safe_rm_cmd[@]}" -f -- "${selftest_file}"
   run_as_target_user cp -- "${shafile}" "${selftest_file}"
   printf '%s\n' "" | run_as_target_user tee -- "${selftest_file}" >/dev/null
-  if check_hash "${selftest_file}" 2>/dev/null; then
+  if check_hash "${selftest_file}" "${image}" 2>/dev/null; then
     run_as_target_user "${safe_rm_cmd[@]}" -f -- "${selftest_file}"
     die 104 "${underline}SHA512 Hash Verification (unit test):${nounderline} 'FAIL' - received a zero as exit code, expected non-zero."
   fi
@@ -7123,7 +7137,7 @@ check_integrity() {
   check_signature "${shafile}" \
     || die 104 "${underline}OpenPGP Signature Verification (checksum manifest):${nounderline} 'FAIL'"
   check_signature_test "${shafile}"
-  check_hash "${shafile}" \
+  check_hash "${shafile}" "${image}" \
     || die 104 "${underline}SHA512 Hash Verification:${nounderline} 'FAIL'"
   check_hash_test
 
