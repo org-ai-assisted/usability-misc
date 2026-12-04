@@ -7058,34 +7058,32 @@ check_signature_test() {
 ## that the manifest names the requested image: a validly-signed manifest for a
 ## DIFFERENT release (naming another file that happens to be present in the
 ## persistent download cache) would otherwise pass and permit a signed
-## wrong-version image. So additionally require the requested image's own bare
-## name to be a manifest entry; a wrong-version manifest lacks it. The sha512
-## hash is fixed-width (128 hex) + a 2-char separator ('  ' text or ' *'
-## binary), so the file name is the fixed slice from column 131 -- a simple
-## match, not an OpenPGP/checksum parser.
+## wrong-version image. So additionally require the requested image to appear in
+## the checker's OWN per-file 'NAME: OK' output -- sha512sum/shasum did the
+## parsing (it skips comment/blank lines and reports the real name for a
+## one-space BSD-format line), so we never re-parse the manifest ourselves. A
+## wrong-version manifest never emits 'REQUESTED: OK'.
 check_hash() {
-  local shafile image dir image_basename manifest_names
+  local shafile image dir image_basename check_output
   shafile="${1}"
   image="${2}"
   dir="$(dirname -- "${shafile}")"
   image_basename="$(basename -- "${image}")"
   log info "Checking SHA512 checksum: '${shafile}'"
   ## 'checkhash' must run in the folder holding the named file: the manifest
-  ## lists a bare file name, not a path.
+  ## lists a bare file name, not a path. Capture its per-file result lines.
   log info "Changing to directory: '${dir}'"
   if [ -n "${target_user}" ]; then
-    run_as_target_user_and_dir "${dir}" "${checkhash[@]}" "${shafile}" \
+    check_output="$(run_as_target_user_and_dir "${dir}" "${checkhash[@]}" "${shafile}")" \
       || return 1
   else
-    pushd -- "${dir}" >/dev/null
-    log_run info run_as_target_user "${checkhash[@]}" "${shafile}" \
+    check_output="$(cd -- "${dir}" && run_as_target_user "${checkhash[@]}" "${shafile}")" \
       || return 1
-    popd >/dev/null
   fi
-  ## Version binding: the requested image's name must be listed in the manifest.
-  manifest_names="$(run_as_target_user cut -c131- -- "${shafile}")"
-  if ! grep --quiet --line-regexp --fixed-strings -- "${image_basename}" <<< "${manifest_names}"; then
-    log info "SHA512 Hash Verification: 'FAIL' - requested image '${image_basename}' not named in the signed manifest (wrong-version manifest?)."
+  ## Version binding: the requested image must be one of the files the checker
+  ## verified ('NAME: OK'), not merely some file the manifest happened to name.
+  if ! grep --quiet --line-regexp --fixed-strings -- "${image_basename}: OK" <<< "${check_output}"; then
+    log info "SHA512 Hash Verification: 'FAIL' - requested image '${image_basename}' not verified against the signed manifest (wrong-version manifest?)."
     return 1
   fi
   log info "SHA512 Hash Verification: 'success'"
