@@ -7080,6 +7080,16 @@ check_hash() {
     check_output="$(cd -- "${dir}" && run_as_target_user "${checkhash[@]}" "${shafile}")" \
       || return 1
   fi
+  ## Defense in depth: on success every result line must be a clean 'NAME: OK'.
+  ## shasum (unlike GNU sha512sum, which re-escapes) prints a newline inside a
+  ## file name RAW, splitting one record across lines so a crafted name's tail
+  ## could read as '<requested>: OK'. Reject any non-blank line that is not a
+  ## clean result. (Not reachable through a vendor-signed manifest -- the
+  ## signature is verified first -- but keeps the binding checker-agnostic.)
+  if grep --quiet --invert-match --regexp=': OK$' --regexp='^[[:space:]]*$' <<< "${check_output}"; then
+    log info "SHA512 Hash Verification: 'FAIL' - unexpected checker output (control character in a manifest file name?)."
+    return 1
+  fi
   ## Version binding: the requested image must be one of the files the checker
   ## verified ('NAME: OK'), not merely some file the manifest happened to name.
   if ! grep --quiet --line-regexp --fixed-strings -- "${image_basename}: OK" <<< "${check_output}"; then
