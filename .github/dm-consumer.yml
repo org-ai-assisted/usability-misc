@@ -11,8 +11,9 @@ dist-ai-tests:
   ## dist-installer-cli-tests regenerates dist-installer-cli-standalone via
   ## build-dist-installer-cli (the standalone-drift guard), and the generator runs
   ## shellcheck on its output -- absent, that step FATALs. safe-rm is the suite's
-  ## scratch-cleanup dependency.
-  apt-packages: "python3 python3-pytest python3-hypothesis safe-rm shellcheck"
+  ## scratch-cleanup dependency. sqv is the OpenPGP verification tool the subject's
+  ## image integrity check (and sqv_image_signature_test) drives.
+  apt-packages: "python3 python3-pytest python3-hypothesis safe-rm shellcheck sqv"
 
   ## The standalone inlines helper-scripts; the drift guard regenerates it FROM the
   ## pinned helper-scripts, and the dry-run / exit-code lanes source the standalone
