@@ -4737,14 +4737,14 @@ Reboot into sysmaint session and rerun this installer."
   if [ "${dev}" = "1" ]; then
     if [ -z "${guest_version}" ]; then
       log notice "Version Detection: Setting development testing empty software version via '--dev' option."
-      guest_version="18.0.9.5"
+      guest_version="18.2.4.3"
     fi
   fi
   if [ "${dry_run_skip_commands}" = "1" ]; then
     if [ -z "${guest_version}" ]; then
       log notice "Simulation: commands will be printed but not executed via '--dry-run' option."
       log notice "Version Detection: Using simulated software version via '--dry-run' option."
-      guest_version="18.0.9.5"
+      guest_version="18.2.4.3"
     fi
   fi
 
