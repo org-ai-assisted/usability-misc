@@ -5,6 +5,7 @@
 ## - Functions called from PS1: PS1 expands their output. Use 'print -r', not
 ##   'print -P', which would expand a second time and undo the escaping.
 ## - Text sent directly to the terminal: 'print -P' is the only expansion.
+## https://github.com/Kicksecure/usability-misc/issues/26
 
 # the host has the symbol %M, but not inserted because whonix always
 # sets the host as "host"
