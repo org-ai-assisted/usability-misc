@@ -1,7 +1,10 @@
 #!/usr/bin/env zsh
 
-## When printing things with 'print -P', always escape % so a crafted ref name
-## cannot inject prompt escapes.
+## Always escape % in untrusted text (such as a git ref name) exactly once per
+## prompt expansion, so it cannot inject prompt escapes:
+## - Functions called from PS1: PS1 expands their output. Use 'print -r', not
+##   'print -P', which would expand a second time and undo the escaping.
+## - Text sent directly to the terminal: 'print -P' is the only expansion.
 
 # the host has the symbol %M, but not inserted because whonix always
 # sets the host as "host"
@@ -23,14 +26,14 @@ _git_prompt_info() {
     *-88color|rxvt-unicode) branchcolor=$'\e[38;5;22m'   ;;
     *)                      branchcolor=$'\e[00;94m'     ;;
   esac
-print -Pn '(%%{$branchcolor%%}%20>...>$ref%<<%%{\e[00m%%})'
+  print -rn -- "(%{$branchcolor%}%20>...>$ref%<<%{"$'\e[00m'"%})"
 }
 
 _get_dist_prompt() {
   test -z "${dist_prompt}" && return
   local dp="${dist_prompt//\%/%%}"
   dist_prompt_color=$'\e[00;35m'
-  print -Pn '%%{\e[00m%%}%%{$dist_prompt_color%%}%20>...>$dp%<<%%{\e[00m%%} '
+  print -rn -- "%{"$'\e[00m'"%}%{$dist_prompt_color%}%20>...>$dp%<<%{"$'\e[00m'"%} "
 }
 
 local usercolor=$'\e[00;93m'
@@ -115,4 +118,3 @@ case $TERM in
 esac
 
 unset hostcolor hostletter hostcode dircolor usercolor usercode reset_color red
-
