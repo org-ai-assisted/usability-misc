@@ -7076,12 +7076,18 @@ run_installer() {
 
 if was_executed "${BASH_SOURCE[0]}"; then
   true "INFO: Running the install script because it was executed."
-  ## Re-exec under flock. lockfile.sh self-creates its
-  ## ${XDG_RUNTIME_DIR:-/run/user/<uid>}/flocker-temp-folder lock dir on demand
-  ## (root creates /run/user/0 itself); a non-root caller needs a logind
-  ## /run/user/<uid>, else lockfile.sh fails closed.
-  LOCK_NAME="dist-installer-cli"
-  # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/lockfile.sh
+  case " ${*} " in
+    *" -h "*|*" --help "*|*" -V "*|*" --version "*)
+      true "INFO: Only printing information. No lock required."
+      ;;
+    *)
+      ## Re-exec under flock. lockfile.sh self-creates its
+      ## ${XDG_RUNTIME_DIR:-/run/user/<uid>}/flocker-temp-folder lock dir on demand
+      ## (root creates /run/user/0 itself); a non-root caller needs a logind
+      ## /run/user/<uid>, else lockfile.sh fails closed. This is by design: do not
+      ## create a lock directory as root here.
+      LOCK_NAME="dist-installer-cli"
+      # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/lockfile.sh
 ##### BEGIN pasted by build-dist-installer-cli from file /usr/libexec/helper-scripts/lockfile.sh
 #!/bin/bash
 
@@ -7206,6 +7212,8 @@ true "${BASH_SOURCE[0]}: INFO: FLOCKER set to self: yes"
 
 true "${BASH_SOURCE[0]}: END"
 ##### END pasted by build-dist-installer-cli from file /usr/libexec/helper-scripts/lockfile.sh
+      ;;
+  esac
   run_installer "${@}"
 else
   true "INFO: Not running the install script because it was sourced by another script."
