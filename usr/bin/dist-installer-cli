@@ -4884,16 +4884,20 @@ run_installer() {
 
 if was_executed "${BASH_SOURCE[0]}"; then
   true "INFO: Running the install script because it was executed."
-  case " ${*} " in
-    *" -h "*|*" --help "*|*" -V "*|*" --version "*)
+  ## Only as the sole argument: the value of another option can contain '--help'.
+  case "${#}:${1-}" in
+    1:-h|1:--help|1:-V|1:--version)
       true "INFO: Only printing information. No lock required."
       ;;
     *)
       ## Re-exec under flock. lockfile.sh self-creates its
       ## ${XDG_RUNTIME_DIR:-/run/user/<uid>}/flocker-temp-folder lock dir on demand
-      ## (root creates /run/user/0 itself); a non-root caller needs a logind
-      ## /run/user/<uid>, else lockfile.sh fails closed. This is by design: do not
-      ## create a lock directory as root here.
+      ## (root creates /run/user/0 itself).
+      ##
+      ## Accepted limitation, by design: a non-root caller without a login session
+      ## has no /run/user/<uid> and gets an error. Do not add a fallback or create
+      ## a lock directory as root here; lockfile.sh explains why. Such a caller can
+      ## set XDG_RUNTIME_DIR to a directory it owns.
       LOCK_NAME="dist-installer-cli"
       # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/lockfile.sh
       source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/lockfile.sh
