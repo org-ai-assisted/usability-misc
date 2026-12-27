@@ -6168,9 +6168,9 @@ get_download_links() {
   case "${hypervisor}" in
     virtualbox)
       if [ "${testers}" = "1" ]; then
-        url_version_endpoint="version-testers.txt"
+        url_version_endpoint="version-testers"
       else
-        url_version_endpoint="version-stable.txt"
+        url_version_endpoint="version-stable"
       fi
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/ova"
@@ -6184,7 +6184,7 @@ get_download_links() {
         die 1 "Version Selection: KVM does not have testers version."
       fi
       ## KVM images share the stable version number.
-      url_version_endpoint="version-stable.txt"
+      url_version_endpoint="version-stable"
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/libvirt"
       ## image file extension
