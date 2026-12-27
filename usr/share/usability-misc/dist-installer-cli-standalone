@@ -1149,20 +1149,18 @@ pkg_installed() {
 ## minimal shims when the binary isn't present.
 ##
 ## stecho       Replaced with a function that prints its args verbatim plus a
-##              newline (the upstream binary does the same, with extra
-##              unicode-trojan-source guards which the controlled CLI context
-##              here does not need).
-## stcat        Replaced with coreutils' cat, for the same reason.
-## sanitize-string  Replaced with a function that passes stdin through
-##                  unchanged (the binary trims to a length cap; CLI runs in a
-##                  maintainer-controlled terminal context where the cap is
-##                  unnecessary).
-## sanitize-echo  Replaced with a function identical to the one replacing
-##                stecho.
+##              newline. Its input is a log line whose text already went
+##              through sanitize-string; a filter here would break the colors
+##              that log() adds.
+## stcat, sanitize-string, sanitize-echo
+##              Replaced with functions that turn everything except printable
+##              ASCII, newline and tab into underscores. Text from downloads
+##              and other programs must not control the terminal. Markup and
+##              the length limit are not handled.
 ## safe-rm      Replaced with coreutils' rm when not present.
-##
-## See agents/bash-style-guide.md and TODO-dist-installer-cli-fallbacks.md
-## for context.
+fallback_make_printable() {
+  LC_ALL=C tr --complement '\011\012\040-\176' '_'
+}
 if ! has stecho; then
   stecho() {
     printf '%s\n' "$*"
@@ -1170,12 +1168,12 @@ if ! has stecho; then
 fi
 if ! has stcat; then
   stcat() {
-    cat "$@"
+    cat "$@" | fallback_make_printable
   }
 fi
 if ! has sanitize-string; then
   sanitize-string() {
-    cat
+    fallback_make_printable
   }
 fi
 if ! has sanitize-echo; then
@@ -1184,7 +1182,7 @@ if ! has sanitize-echo; then
     ## positional (the message). Callers pass '--max-length N -- "<msg>"', so
     ## the message is always the last arg; printing "$*" would also emit the
     ## option words and end-of-options marker.
-    printf '%s\n' "${@: -1}"
+    printf '%s\n' "${@: -1}" | fallback_make_printable
   }
 fi
 if [ -x /usr/bin/safe-rm ]; then
@@ -6170,9 +6168,9 @@ get_download_links() {
   case "${hypervisor}" in
     virtualbox)
       if [ "${testers}" = "1" ]; then
-        url_version_endpoint="version-testers"
+        url_version_endpoint="version-testers.txt"
       else
-        url_version_endpoint="version-stable"
+        url_version_endpoint="version-stable.txt"
       fi
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/ova"
@@ -6186,7 +6184,7 @@ get_download_links() {
         die 1 "Version Selection: KVM does not have testers version."
       fi
       ## KVM images share the stable version number.
-      url_version_endpoint="version-stable"
+      url_version_endpoint="version-stable.txt"
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/libvirt"
       ## image file extension
