@@ -71,9 +71,11 @@ zle-keymap-select zle-line-init() {
 
   ## Rebuilding the prompt runs its commands (such as git) again, which can
   ## delay each prompt and mode switch. Only a prompt showing the vi mode needs
-  ## it. A prompt that uses KEYMAP only inside a function is not detected; it
-  ## needs its own zle-keymap-select and zle-line-init.
-  if [[ "$PS1$RPS1" == *KEYMAP* ]]; then
+  ## it. Not detected: KEYMAP used only inside a function, ZLE_STATE, and
+  ## 'vared -p'. Those need their own zle-keymap-select and zle-line-init.
+  ## RPROMPT is listed as well: zsh leaves RPS1 unset if only RPROMPT is set.
+  local prompts="${PS1-}${PS2-}${RPS1-}${RPROMPT-}${RPS2-}${RPROMPT2-}"
+  if [[ "$prompts" == *KEYMAP* ]]; then
     zle reset-prompt
   fi
 }
