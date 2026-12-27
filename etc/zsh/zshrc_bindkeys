@@ -71,8 +71,12 @@ zle-keymap-select zle-line-init() {
 
   ## Rebuilding the prompt runs its commands (such as git) again, which can
   ## delay each prompt and mode switch. Only a prompt showing the vi mode needs
-  ## it. Not detected: KEYMAP used only inside a function, ZLE_STATE, and
-  ## 'vared -p'. Those need their own zle-keymap-select and zle-line-init.
+  ## it.
+  ## Accepted limitations, to keep this short:
+  ## - Not detected: KEYMAP used only inside a function, ZLE_STATE, 'vared -p',
+  ##   and PROMPT, PROMPT2 or PROMPT3 set after unsetting PS1, PS2 or PS3.
+  ## - KEYMAP in any prompt, such as PS3, rebuilds the other prompts too.
+  ## - With zsh-autosuggestions, '%_' in a rebuilt prompt shows 'then'.
   ## RPROMPT is listed as well: zsh leaves RPS1 unset if only RPROMPT is set.
   ## No local variable and no reset-prompt inside 'if' or after '&&': the prompt
   ## would see the variable, and its '%_' would show 'then' or 'cmdand'.
