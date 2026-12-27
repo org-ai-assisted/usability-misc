@@ -14,6 +14,9 @@ _git_prompt_info() {
     /net/*|/Volumes/*) return ;;
   esac
   local ref
+  ## Potential speedup: 'command git' runs the first git in PATH. If that is a
+  ## slow wrapper, each prompt pays for it, twice outside a git repository.
+  ## '/usr/bin/git' would avoid that, but would also bypass the wrapper.
   if [ -d .svn ]; then
     ref=.svn
   else
