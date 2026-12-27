@@ -1980,7 +1980,9 @@ log_run_silent_if_success() {
   output="$("${@}" 2>&1)" || rc=$?
 
   if [ "${rc}" -ne 0 ]; then
-    printf '%s\n' "${output}" | stcat >&2 || true
+    ## The output is outside text. Uses tr, not stcat: stcat lets color codes
+    ## through on a color terminal, and an error in it would lose the output.
+    printf '%s\n' "${output}" | LC_ALL=C tr --complement '\011\012\040-\176' '_' >&2 || true
   fi
 
   return "${rc}"
@@ -5758,6 +5760,8 @@ get_version() {
   cmd_raw_version=(
     'curl' "${curl_transfer_proxy[@]}"
     "${curl_opt_ssl[@]}"
+    ## Report an HTTP error as such, not as an oversized or invalid version.
+    '--fail'
     '--max-time' "${transfer_max_time_small_file}"
     '--max-filesize' "${transfer_size_small_file}"
     '--url' "${1}"
@@ -5778,7 +5782,6 @@ get_version() {
   raw_version="$("${cmd_raw_version[@]}")"
   ## First line only.
   guest_version="$(printf '%s' "${raw_version}" | head -n 1)"
-  guest_version="$(printf '%s' "${guest_version}" | sed "s/<.*//")"
   ## Distrust the API version
   ## Block anything that is not made purely out of numbers and dots
   ## Not printing queried version to avoid it showing a very long version
@@ -6066,8 +6069,7 @@ get_download_links() {
   local site_clearnet_whonix site_onion_whonix site_clearnet_kicksecure \
     site_onion_kicksecure site_clearnet site_onion site_download_clearnet \
     site_download_onion protocol_prefix_clearnet protocol_prefix_onion \
-    url_download_clearnet url_download_onion url_download url_version_template \
-    url_version_prefix url_version_suffix
+    url_download_clearnet url_download_onion url_download url_version_endpoint
 
   ## Set upstream links as base, especially for API.
   ## clearnet project domain
@@ -6168,9 +6170,9 @@ get_download_links() {
   case "${hypervisor}" in
     virtualbox)
       if [ "${testers}" = "1" ]; then
-        url_version_template="VersionTesters"
+        url_version_endpoint="version-testers"
       else
-        url_version_template="VersionNew"
+        url_version_endpoint="version-stable"
       fi
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/ova"
@@ -6182,10 +6184,9 @@ get_download_links() {
     kvm)
       if [ "${testers}" = "1" ]; then
         die 1 "Version Selection: KVM does not have testers version."
-        #url_version_template=""
-      else
-        url_version_template="Version_KVM"
       fi
+      ## KVM images share the stable version number.
+      url_version_endpoint="version-stable"
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/libvirt"
       ## image file extension
@@ -6195,9 +6196,8 @@ get_download_links() {
       ;;
   esac
 
-  url_version_prefix="w/index.php?title=Template:"
-  url_version_suffix="&stable=0&action=raw"
-  url_version="${url_version_domain}/${url_version_prefix}${url_version_template}${url_version_suffix}"
+  ## https://www.kicksecure.com/wiki/API
+  url_version="${url_version_domain}/wiki/api/${url_version_endpoint}"
 }
 
 
