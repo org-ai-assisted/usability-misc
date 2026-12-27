@@ -4886,8 +4886,14 @@ if was_executed "${BASH_SOURCE[0]}"; then
   true "INFO: Running the install script because it was executed."
   ## Only as the sole argument: the value of another option can contain '--help'.
   case "${#}:${1-}" in
-    1:-h|1:--help|1:-V|1:--version)
-      true "INFO: Only printing information. No lock required."
+    1:-h|1:--help)
+      set_globals "${@}"
+      usage 0
+      ;;
+    1:-V|1:--version)
+      set_globals "${@}"
+      printf '%s\n' "${me} ${version}"
+      exit 0
       ;;
     *)
       ## Re-exec under flock. lockfile.sh self-creates its
