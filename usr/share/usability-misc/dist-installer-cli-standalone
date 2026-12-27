@@ -1168,6 +1168,8 @@ if ! has stecho; then
 fi
 if ! has stcat; then
   stcat() {
+    local -
+    set -o pipefail
     cat "$@" | fallback_make_printable
   }
 fi
@@ -6168,9 +6170,9 @@ get_download_links() {
   case "${hypervisor}" in
     virtualbox)
       if [ "${testers}" = "1" ]; then
-        url_version_endpoint="version-testers"
+        url_version_endpoint="version-testers.txt"
       else
-        url_version_endpoint="version-stable"
+        url_version_endpoint="version-stable.txt"
       fi
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/ova"
@@ -6184,7 +6186,7 @@ get_download_links() {
         die 1 "Version Selection: KVM does not have testers version."
       fi
       ## KVM images share the stable version number.
-      url_version_endpoint="version-stable"
+      url_version_endpoint="version-stable.txt"
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/libvirt"
       ## image file extension
