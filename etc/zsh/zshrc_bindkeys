@@ -69,8 +69,13 @@ zle-keymap-select zle-line-init() {
     viins|main) print -n -- "\e[5 q";;
   esac
 
-  zle reset-prompt
-  zle -R
+  ## Rebuilding the prompt runs its commands (such as git) again, which can
+  ## delay each prompt and mode switch. Only a prompt showing the vi mode needs
+  ## it. A prompt that uses KEYMAP only inside a function is not detected; it
+  ## needs its own zle-keymap-select and zle-line-init.
+  if [[ "$PS1$RPS1" == *KEYMAP* ]]; then
+    zle reset-prompt
+  fi
 }
 
 zle-line-finish() {
@@ -134,4 +139,3 @@ for binding in ${(f)$(bindkey -M emacs|grep '^"\^X')}; do
   bindkey -M viins "${(@Qz)binding}"
 done
 unset binding
-
