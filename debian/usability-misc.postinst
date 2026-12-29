@@ -92,7 +92,7 @@ shim_signed_mok_setup() {
       return 0
    fi
 
-   if systemd-detect-virt --chroot --quiet ; then
+   if in-chroot-check ; then
       return 0
    fi
 
