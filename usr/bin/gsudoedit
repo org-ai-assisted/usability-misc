@@ -10,6 +10,7 @@ set -o pipefail
 set -o errtrace
 shopt -s inherit_errexit
 shopt -s shift_verbose
+## style-ok: R-010 -- the editor must get the language of the user
 
 ## Cannot check if it is a file first because then no new files could be created.
 # if ! test -f "$@" ; then
@@ -34,4 +35,4 @@ shopt -s shift_verbose
 # export askpass_title
 # export askpass_message
 
-SUDO_ASKPASS=/usr/libexec/usability-misc/sudo-askpass-gui sudoedit --askpass -- "$@"
+SUDO_ASKPASS=/usr/libexec/helper-scripts/sudo-askpass-gui sudoedit --askpass -- "$@"
