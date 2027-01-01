@@ -1942,7 +1942,8 @@ options kvm enable_virt_at_load=0" \
   elif [ "${kvm_variant}" = 'none' ]; then
     root_cmd_loglevel=notice root_cmd modprobe -- 'kvm' || kvm_kernel_module_reload_success='false'
   else
-    root_cmd_loglevel=notice root_cmd modprobe -- 'kvm' "${kvm_variant}" || kvm_kernel_module_reload_success='false'
+    ## '--all', because modprobe otherwise takes the second name as a parameter of the first module.
+    root_cmd_loglevel=notice root_cmd modprobe --all -- 'kvm' "${kvm_variant}" || kvm_kernel_module_reload_success='false'
   fi
 
   if [ "${kvm_kernel_module_reload_success}" = 'false' ]; then
