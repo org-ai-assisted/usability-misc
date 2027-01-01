@@ -13,8 +13,9 @@ dist-ai-tests:
   ## shellcheck on its output -- absent, that step FATALs. safe-rm is the suite's
   ## scratch-cleanup dependency. sqv is the OpenPGP verification tool the subject's
   ## image integrity check (and sqv_image_signature_test) drives. zsh runs the
-  ## shipped etc/zsh/zshrc_prompt in usability-misc-tests.
-  apt-packages: "python3 python3-pytest python3-hypothesis safe-rm shellcheck sqv zsh"
+  ## shipped etc/zsh/zshrc_prompt in usability-misc-tests. dctrl-tools provides
+  ## grep-dctrl for the virtualbox-host toolchain drift guards.
+  apt-packages: "python3 python3-pytest python3-hypothesis safe-rm shellcheck sqv zsh dctrl-tools"
 
   ## The standalone inlines helper-scripts; the drift guard regenerates it FROM the
   ## pinned helper-scripts, and the dry-run / exit-code lanes source the standalone
@@ -22,11 +23,6 @@ dist-ai-tests:
   ## checks it out and (via dist-ai-tests-all) exports HELPER_SCRIPTS_PATH.
   helper-scripts: true
 
-  ## dist-installer-cli-tests also carries the virtualbox-host toolchain drift guards
-  ## (virtualbox_host_toolchain_consistency_test, virtualbox_recommends_coverage_test),
-  ## which read kicksecure-meta-packages/debian/control -- a SEPARATE derivative-maker
-  ## package absent from this component's standalone CI checkout. They correctly emit a
-  ## target-absent SKIP there; authorize it so the suite's other cases still gate while
-  ## the vbox guards run where their cross-component target exists (the dm build).
-  allow-skip:
-    - dist-installer-cli-tests
+  ## The virtualbox-host toolchain drift guards of dist-installer-cli-tests compare the
+  ## installer with kicksecure-meta-packages/debian/control, a separate package.
+  kicksecure-meta-packages: true
