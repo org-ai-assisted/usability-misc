@@ -115,27 +115,33 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/package_installed_c
 ## minimal shims when the binary isn't present.
 ##
 ## stecho       Replaced with a function that prints its args verbatim plus a
-##              newline (the upstream binary does the same, with extra
-##              unicode-trojan-source guards which the controlled CLI context
-##              here does not need).
-## sanitize-string  Replaced with a function that passes stdin through
-##                  unchanged (the binary trims to a length cap; CLI runs in a
-##                  maintainer-controlled terminal context where the cap is
-##                  unnecessary).
-## sanitize-echo  Replaced with a function identical to the one replacing
-##                stecho.
+##              newline. Its input is a log line whose text already went
+##              through sanitize-string; a filter here would break the colors
+##              that log() adds.
+## stcat, sanitize-string, sanitize-echo
+##              Replaced with functions that turn everything except printable
+##              ASCII, newline and tab into underscores. Text from downloads
+##              and other programs must not control the terminal. Markup and
+##              the length limit are not handled.
 ## safe-rm      Replaced with coreutils' rm when not present.
-##
-## See agents/bash-style-guide.md and TODO-dist-installer-cli-fallbacks.md
-## for context.
+fallback_make_printable() {
+  LC_ALL=C tr --complement '\011\012\040-\176' '_'
+}
 if ! has stecho; then
   stecho() {
     printf '%s\n' "$*"
   }
 fi
+if ! has stcat; then
+  stcat() {
+    local -
+    set -o pipefail
+    cat "$@" | fallback_make_printable
+  }
+fi
 if ! has sanitize-string; then
   sanitize-string() {
-    cat
+    fallback_make_printable
   }
 fi
 if ! has sanitize-echo; then
@@ -144,7 +150,7 @@ if ! has sanitize-echo; then
     ## positional (the message). Callers pass '--max-length N -- "<msg>"', so
     ## the message is always the last arg; printing "$*" would also emit the
     ## option words and end-of-options marker.
-    printf '%s\n' "${@: -1}"
+    printf '%s\n' "${@: -1}" | fallback_make_printable
   }
 fi
 if [ -x /usr/bin/safe-rm ]; then
@@ -419,14 +425,6 @@ source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/capitalize_first_ch
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/not_as_root.sh
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/root_cmd.sh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/root_cmd.sh
-## Provides per_uid_runtime_mount_main, used to late-provision the flocker lock
-## dir before lockfile.sh self-locks. The inlined copy must stay inert (define
-## the function, never auto-run): set this marker before the inlined region so
-## its guard keeps it inert regardless of this host's name or how it is launched.
-## provision_flocker_lock_dir calls the function explicitly.
-per_uid_runtime_mount_no_autorun=1
-# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/per-uid-runtime-mount
-source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/per-uid-runtime-mount
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/ip_syntax.sh
 source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/ip_syntax.sh
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/get_os.sh
@@ -537,7 +535,7 @@ check_not_qubes_template() {
 
   qubes_template_detected=true
   user_warned_potential_startup_issue=true
-  log warn "${underline}QubesOS Template Detection Test:${nounderline} 'Template detected'
+  log warn "QubesOS Template Detection Test: 'Template detected'
 - The installer has detected being run inside a Qubes Template."
 
   if [ "${virtualbox_only}" = "1" ]; then
@@ -548,7 +546,7 @@ check_not_qubes_template() {
   ## Downloading non-Qubes VM images in Qubes Template makes no sense. Not even for development purposes.
   ## Installing VirtualBox inside Qubes however makes sense for development purposes.
   ## For example, this permits building non-Qubes VM images inside Qubes VMs.
-  die 1 "${underline}QubesOS Template Detection Test:${nounderline} Only virtualbox-installer-cli ('--virtualbox-only') allowed in Qubes Template."
+  die 1 "QubesOS Template Detection Test: Only virtualbox-installer-cli ('--virtualbox-only') allowed in Qubes Template."
 }
 
 ##############
@@ -672,7 +670,7 @@ claim_unsupported_distro() {
   log error "At this time, your Operating System is unsupported by the '${guest_pretty}' Installer."
   log error "Visit the following URL to check support for manual installation:"
   log error "    ${url_version_domain}/wiki/Virtualbox"
-  die 101 "${underline}Distribution Check:${nounderline} Unsupported ('${status}' '${distro}') system."
+  die 101 "Distribution Check: Unsupported ('${status}' '${distro}') system."
 }
 
 ## Get necessary packages for your host system to be able to set the guest.
@@ -700,7 +698,7 @@ run_sqv() {
 
 get_independent_host_pkgs() {
   ## Platform independent packages
-  has timeout || die 1 "${underline}Packages Installed Check:${nounderline} Timeout utility is missing."
+  has timeout || die 1 "Packages Installed Check: Timeout utility is missing."
   has curl || install_pkg curl
   has rsync || install_pkg rsync
   has mokutil || install_pkg mokutil
@@ -729,7 +727,7 @@ nested_virtualization_test() {
   if [ -z "${nested_virt_tool:-}" ]; then
     ## No hard fail; not a requirement, only good to have.
     user_warned_potential_startup_issue=true
-    log warn "${underline}Nested Virtualization Test:${nounderline} Detection tool for nested virtualization is missing."
+    log warn "Nested Virtualization Test: Detection tool for nested virtualization is missing."
   else
     if [ "${dry_run_skip_commands}" = "1" ]; then
       log notice "Nested Virtualization Test: Skipping test due to dry-run mode."
@@ -738,7 +736,7 @@ nested_virtualization_test() {
       if root_cmd "${nested_virt_tool:-}" >/dev/null 2>&1; then
         #nested_virtualization_detected=true
         user_warned_potential_startup_issue=true
-        log warn "${underline}Nested Virtualization Test:${nounderline} Nested virtualization detected.
+        log warn "Nested Virtualization Test: Nested virtualization detected.
   - This might be a user error.
   - This installer is designed to run on the host operating system.
   - This installer is not designed to be run inside virtual machines.
@@ -751,7 +749,7 @@ nested_virtualization_test() {
   if [ -f /usr/share/qubes/marker-vm ]; then
     #nested_virtualization_detected=true
     user_warned_potential_startup_issue=true
-    log warn "${underline}QubesOS Detection Test:${nounderline} 'Qubes detected'
+    log warn "QubesOS Detection Test: 'Qubes detected'
   - The installer is not designed for execution within Qubes.
   - Useful only for development purposes.
   - It is recommended to use Qubes-Whonix instead."
@@ -831,7 +829,7 @@ dkms_signing_key_enrollment() {
   ## - dkms upstream: automate running "`sudo mokutil --import /var/lib/dkms/mok.pub`"
   ##   https://github.com/dell/dkms/issues/429
 
-die 1 "${underline}Secure Boot DKMS Signing Key Enrollment Check Result:${nounderline} ${red}${bold}'FAIL'${nobold}${nocolor}
+die 1 "Secure Boot DKMS Signing Key Enrollment Check Result: 'FAIL'
 
 - Secure Boot is enabled, but the DKMS signing key is not enrolled.
 - VirtualBox kernel modules cannot be loaded due to this issue.
@@ -847,7 +845,7 @@ kernel_modules_load() {
   if ! modules_disabled=$(root_cmd_loglevel=null root_cmd cat -- /proc/sys/kernel/modules_disabled) ; then
     kernel_modules_can_be_loaded=maybe
     user_warned_potential_startup_issue=true
-    log warn "${underline}Kernel Module Load Check Result:${nounderline} 'failed' (failed to cat -- /proc/sys/kernel/modules_disabled)"
+    log warn "Kernel Module Load Check Result: 'failed' (failed to cat -- /proc/sys/kernel/modules_disabled)"
     return 0
   fi
   if [ "${modules_disabled}" = "0" ]; then
@@ -856,7 +854,7 @@ kernel_modules_load() {
     return 0
   fi
   kernel_modules_can_be_loaded=false
-  log info "${underline}Kernel Module Load Check Result:${nounderline} 'no' - modules cannot be loaded. (sysctl kernel.modules_disabled=1 is set.)"
+  log info "Kernel Module Load Check Result: 'no' - modules cannot be loaded. (sysctl kernel.modules_disabled=1 is set.)"
 }
 
 
@@ -866,7 +864,7 @@ kernel_modules_signed_only() {
   if ! sig_enforce=$(root_cmd_loglevel="echo" root_cmd cat -- /sys/module/module/parameters/sig_enforce) ; then
     modules_signed_only=maybe
     user_warned_potential_startup_issue=true
-    log warn "${underline}Kernel Module Signature Enforcement Check Result:${nounderline} 'failed' (failed to cat -- /sys/module/module/parameters/sig_enforce)"
+    log warn "Kernel Module Signature Enforcement Check Result: 'failed' (failed to cat -- /sys/module/module/parameters/sig_enforce)"
     return 0
   fi
   if [ "${sig_enforce}" = "Y" ]; then
@@ -894,7 +892,7 @@ need_reboot_check_first() {
 
   ## Building for an old kernel might result in missing kernel headers for that kernel
   ## As a result, VirtualBox would fail to start.
-  die 1 "${underline}Reboot Check Result:${nounderline} Your system reports that a reboot is required.
+  die 1 "Reboot Check Result: Your system reports that a reboot is required.
 
 Please reboot your system and restart this installer.
 
@@ -941,7 +939,7 @@ need_reboot_check_second() {
     return 0
   fi
 
-  die 1 "${underline}Reboot Check Result:${nounderline} Your system reports that a reboot is required.
+  die 1 "Reboot Check Result: Your system reports that a reboot is required.
 
 Please reboot your system and restart this installer.
 
@@ -973,9 +971,9 @@ update_sources() {
     log info "Package List Update: exit code '0' (OK)"
     true "INFO: Exit code is zero but that does not guarantee in case of dnf that there is no error."
     if printf '%s' "${update_output}" | grep --ignore-case -- "Error:" >/dev/null ; then
-      log error "${underline}Package List Update:${nounderline} Exit code was '0' but 'Error:' found in output."
+      log error "Package List Update: Exit code was '0' but 'Error:' found in output."
       if printf '%s' "${update_output}" | grep --ignore-case -- "signature verification error: Signing key not" >/dev/null; then
-        log warn "${underline}Package List Update:${nounderline} Signing key not found. Skipping due to 'rpm --import' failing to import keys, but '--assumeyes' being used will import keys."
+        log warn "Package List Update: Signing key not found. Skipping due to 'rpm --import' failing to import keys, but '--assumeyes' being used will import keys."
         return 0
       fi
       update_sources_error
@@ -983,7 +981,7 @@ update_sources() {
       log info "Package List Update: Success."
     fi
   else
-    log error "${underline}Package List Update:${nounderline} Non-zero exit code. Stop."
+    log error "Package List Update: Non-zero exit code. Stop."
     update_sources_error
   fi
 }
@@ -997,7 +995,7 @@ package_manager_issue_extra_help_text="The user is advised to attempt to debug t
 
 
 update_sources_error() {
-  die 1 "${underline}Package List Update:${nounderline} Could not update package lists.
+  die 1 "Package List Update: Could not update package lists.
   - This issue is most likely not caused by this installer.
   - This is most likely a package manager configuration or network issue.
 
@@ -1018,11 +1016,11 @@ check_upgrades_simulation() {
   if upgrade_simulate_output=$(root_cmd_loglevel=notice root_cmd "${upgrade_simulate_cmd[@]}" 2>&1 | "${console_write_command[@]}") ; then
     true "INFO: Exit code is zero but that does not guarantee in case of dnf that there is no error."
     if printf '%s' "${upgrade_simulate_output}" | grep --ignore-case -- "Error:" >/dev/null ; then
-      log error "${underline}Package Upgrade Simulation:${nounderline} Exit code was 0 but 'Error:' found in output."
+      log error "Package Upgrade Simulation: Exit code was 0 but 'Error:' found in output."
       upgrade_simulate_sources_error
     fi
   else
-    log error "${underline}Package Upgrade Simulation:${nounderline} Non-zero exit code. Stop."
+    log error "Package Upgrade Simulation: Non-zero exit code. Stop."
     upgrade_simulate_sources_error
   fi
 
@@ -1055,7 +1053,7 @@ check_upgrades_simulation() {
     return 0
   fi
 
-  die 1 "${underline}Package Upgrade Simulation:${nounderline} Package upgrades available.
+  die 1 "Package Upgrade Simulation: Package upgrades available.
 
 Please upgrade your operating system first. Otherwise this installer cannot proceed.
 
@@ -1066,7 +1064,7 @@ ${package_manager_issue_extra_help_text}"
 }
 
 upgrade_simulate_sources_error() {
-  die 1 "${underline}Package Upgrade Simulation:${nounderline} Failed.
+  die 1 "Package Upgrade Simulation: Failed.
   - This issue is most likely not caused by this installer.
   - This is most likely a package manager configuration or network issue.
 
@@ -1120,7 +1118,7 @@ install_pkg() {
       if printf '%s' "${pkg_not_installed[*]}" | grep --ignore-case -- "virtualbox" >/dev/null; then
         virtualbox_installation_failure_debug
       fi
-      die 1 "${underline}Package Installation:${nounderline} Failed to install package: '${pkg_not_installed[*]}'"
+      die 1 "Package Installation: Failed to install package: '${pkg_not_installed[*]}'"
     fi
 
     ## Test if installation succeeded.
@@ -1189,7 +1187,7 @@ check_vm_running_virtualbox() {
     grep -E -- "^State:[[:space:]]+(running|paused)" >/dev/null
   then
     log error "Cannot proceed. You have the following VM running: ${vm}"
-    die 1 "${underline}VM Running Check:${nounderline} Please turn it off before re-running this installer."
+    die 1 "VM Running Check: Please turn it off before re-running this installer."
   fi
 }
 
@@ -1360,12 +1358,12 @@ vm_delete_maybe() {
         ## '--destroy-existing-guest' option not yet.
         if [ -n "${import_only}" ]; then
           if [ "${gateway_exists}" = "1" ] && [ "${import_only}" = "gateway" ]; then
-            die 1 "${underline}Existing VM Check Result:${nounderline} '--import-only' option was set to 'gateway', but it already exists and '--destroy-existing-guest' option was not set."
+            die 1 "Existing VM Check Result: '--import-only' option was set to 'gateway', but it already exists and '--destroy-existing-guest' option was not set."
           elif [ "${workstation_exists}" = "1" ] && [ "${import_only}" = "workstation" ] ; then
-            die 1 "${underline}Existing VM Check Result:${nounderline} '--import-only' option was set to 'workstation', but it already exists and '--destroy-existing-guest' option was not set."
+            die 1 "Existing VM Check Result: '--import-only' option was set to 'workstation', but it already exists and '--destroy-existing-guest' option was not set."
           elif [ "${import_only}" = 'both' ]; then
             if [ "${gateway_exists}" = "1" ] || [ "${workstation_exists}" = "1" ]; then
-              die 1 "${underline}Existing VM Check Result:${nounderline} '--import-only' option was set to 'both', but one of the VMs already exists and '--destroy-existing-guest' option was not set."
+              die 1 "Existing VM Check Result: '--import-only' option was set to 'both', but one of the VMs already exists and '--destroy-existing-guest' option was not set."
             fi
           fi
         else
@@ -1419,7 +1417,7 @@ check_guest_boot() {
 
   if [ "${dry_run_skip_commands}" = "1" ]; then
     ## Modules aren't loaded under '--dry-run'.
-    log notice "${underline}VirtualBox Startup Check:${nounderline} Skipped kernel-module readiness check (dry-run)."
+    log notice "VirtualBox Startup Check: Skipped kernel-module readiness check (dry-run)."
   elif [ "${kernel_module_has_been_loaded}" = "false" ]; then
     ## Kernel modules have not been loaded.
     user_warned_potential_startup_issue=true
@@ -1432,13 +1430,13 @@ Kernel module vboxdrv signer: '${kernel_module_signer}'
 kernel_module_modprobe_output ('${sucmd} modprobe vboxdrv'): '${kernel_module_modprobe_output}'"
 
     if [ "${kernel_modules_can_be_loaded}" = "true" ]; then
-      log error "${underline}VirtualBox Installation Result:${nounderline} ${red}${bold}'FAIL'${nobold}${nocolor} - because kernel modules have not been loaded yet.
+      log error "VirtualBox Installation Result: 'FAIL' - because kernel modules have not been loaded yet.
   - Kernel modules can be loaded in theory, should be loaded by now, but are not.
   - This is a VirtualBox installation issue."
       ## TODO: Should we run end_installer if virtualbox_start_failed returns?
       virtualbox_start_failed
     else
-      log error "${underline}VirtualBox Installation Result:${nounderline} ${red}${bold}'REBOOT REQUIRED'${nobold}${nocolor} - because kernel module loading is disabled on your system:
+      log error "VirtualBox Installation Result: 'REBOOT REQUIRED' - because kernel module loading is disabled on your system:
   - The system administrator might have disabled module loading.
   - Module loading might have been disabled by Kicksecure package security-misc-shared.
   - You can re-run this installer again after reboot."
@@ -1446,12 +1444,12 @@ kernel_module_modprobe_output ('${sucmd} modprobe vboxdrv'): '${kernel_module_mo
     fi
   fi
 
-  log notice "${underline}VirtualBox Installation Result:${nounderline} 'success'"
+  log notice "VirtualBox Installation Result: 'success'"
 
   log info "VM Start: Checking if user wants to start Virtual Machine(s) now..."
 
   if [ "${qubes_template_detected}" = "true" ]; then
-    log notice "${underline}VirtualBox Startup Check:${nounderline} Not starting VirtualBox because running inside a Qubes Template."
+    log notice "VirtualBox Startup Check: Not starting VirtualBox because running inside a Qubes Template."
     ## Avoid needlessly starting VirtualBox inside a Qubes Template.
     ## That would not be useful, would create unnecessary files inside the Template's home folder and might be confusing.
     ## What instead might be useful for development purposes is to install VirtualBox inside a Qubes Template for the purpose
@@ -1459,25 +1457,25 @@ kernel_module_modprobe_output ('${sucmd} modprobe vboxdrv'): '${kernel_module_mo
     ## Run end_installer here, because no VMs were downloaded anyhow if a Qubes Template was detected.
     end_installer
   elif [ -n "${target_user}" ]; then
-    log notice "${underline}VirtualBox Startup Check:${nounderline} Not starting VirtualBox because user is installing VMs as another user."
+    log notice "VirtualBox Startup Check: Not starting VirtualBox because user is installing VMs as another user."
     ## Starting VMs installed under a different user account is difficult and could cause serious problems.
     end_installer
   elif [ "${no_boot}" = "1" ]; then
-    log notice "${underline}VirtualBox Startup Check:${nounderline} User declined to start VirtualBox via '--no-boot' option."
+    log notice "VirtualBox Startup Check: User declined to start VirtualBox via '--no-boot' option."
     log notice "VirtualBox can be started manually."
     ## Not running end_installer here, because that happens below and we want the following output messages.
     #end_installer
   elif [ "${non_interactive}" = "1" ]; then
-    log notice "${underline}VirtualBox Startup Check:${nounderline} Starting VirtualBox automatically via '--non-interactive' option."
+    log notice "VirtualBox Startup Check: Starting VirtualBox automatically via '--non-interactive' option."
     if [ "${virtualbox_only}" = "1" ]; then
       start_virtualbox_gui
       end_installer
     fi
   else
     if [ "${virtualbox_only}" = "1" ]; then
-      log notice "${bold}Question:${nobold} Do you want to start VirtualBox now? [y/n] (default: yes): "
+      log notice "Question: Do you want to start VirtualBox now? [y/n] (default: yes): "
     else
-      log notice "${bold}Question:${nobold} Do you want to start VirtualBox and the ${guest_pretty} Virtual Machine(s) now? [y/n] (default: yes): "
+      log notice "Question: Do you want to start VirtualBox and the ${guest_pretty} Virtual Machine(s) now? [y/n] (default: yes): "
     fi
     printf '%s' "Your answer: "
     local response
@@ -1485,14 +1483,14 @@ kernel_module_modprobe_output ('${sucmd} modprobe vboxdrv'): '${kernel_module_mo
     log notice "User replied: '${response}'"
     case ${response} in
       ""|[Yy]|[Yy][Ee][Ss])
-        log notice "${underline}VirtualBox Startup Check:${nounderline} User accepted to start VirtualBox."
+        log notice "VirtualBox Startup Check: User accepted to start VirtualBox."
         if [ "${virtualbox_only}" = "1" ]; then
           start_virtualbox_gui
           end_installer
         fi
         ;;
       *)
-        log notice "${underline}VirtualBox Startup Check:${nounderline} User declined to start VirtualBox."
+        log notice "VirtualBox Startup Check: User declined to start VirtualBox."
         end_installer
         ;;
     esac
@@ -1508,14 +1506,14 @@ kernel_module_modprobe_output ('${sucmd} modprobe vboxdrv'): '${kernel_module_mo
 
   if [ "${no_boot}" = "1" ]; then
     ## Skip guest boot
-    log notice "${underline}VM Startup Check:${nounderline} User declined to start Virtual Machine(s) via '--no-boot' option."
+    log notice "VM Startup Check: User declined to start Virtual Machine(s) via '--no-boot' option."
     log notice "Virtual Machine(s) can be started manually."
     end_installer
   fi
 
   if [ "${non_interactive}" = "1" ]; then
     ## start guest without interaction
-    log notice "${underline}VM Startup Check:${nounderline} VM start agreed by the user via '--non-interactive' setting."
+    log notice "VM Startup Check: VM start agreed by the user via '--non-interactive' setting."
     ## Try to start VMs before trying to start VirtualBox Manager,
     ## because if it fails, it is less confusing to avoid starting VirtualBox Manager.
     start_guest
@@ -1525,12 +1523,12 @@ kernel_module_modprobe_output ('${sucmd} modprobe vboxdrv'): '${kernel_module_mo
 
   case ${response} in
     ""|[Yy]|[Yy][Ee][Ss])
-      log notice "${underline}VM Startup Check:${nounderline} User accepted to start Virtual Machine(s)."
+      log notice "VM Startup Check: User accepted to start Virtual Machine(s)."
       start_guest
       start_virtualbox_gui
       ;;
     *)
-      log notice "${underline}VM Startup Check:${nounderline} User declined to start Virtual Machine(s)."
+      log notice "VM Startup Check: User declined to start Virtual Machine(s)."
       log notice "The following Virtual Machine(s) can be started manually: '${guest_pretty}'"
       ;;
   esac
@@ -1561,7 +1559,7 @@ import_guest() {
 
 extract_vm_name_from_virtualbox_ova() {
   local output system_number a b c d
-  has awk || die 1 "${underline}extract_vm_name_from_virtualbox_ova:${nounderline} Package 'gawk' is missing. Please install."
+  has awk || die 1 "extract_vm_name_from_virtualbox_ova: Package 'gawk' is missing. Please install."
   output="$1"
   system_number="$2"
   a=$(printf '%s' "${output}" | grep --max-count=1 --after-context=4 -- "Virtual system ${system_number}:")
@@ -1629,7 +1627,7 @@ import_virtualbox() {
   check_vm_file_exists_virtualbox_general
 
   output=$(log_run notice run_as_target_user "${vboxmanage_locale_english[@]}" import "${directory_prefix}/${guest_file}.${guest_file_ext}" "${vbox_arg_normal[@]}" --dry-run) || \
-    die 105 "${underline}VM Import:${nounderline} Failed to import virtual machines."
+    die 105 "VM Import: Failed to import virtual machines."
 
   if [ "${dry_run_skip_commands}" = "1" ]; then
     log info "VM import: Skip vsys test via '--dry-run'."
@@ -1639,10 +1637,10 @@ import_virtualbox() {
         vsys_0_actual=$(extract_vm_name_from_virtualbox_ova "${output}" 0) || true
         vsys_1_actual=$(extract_vm_name_from_virtualbox_ova "${output}" 1) || true
         if [ ! "${guest_full_vm_name_gateway}" = "${vsys_0_actual}" ]; then
-          die 105 "${underline}VM Import:${nounderline} BUG: vsys0 is actually '${vsys_0_actual}', not '${guest_full_vm_name_gateway}'."
+          die 105 "VM Import: BUG: vsys0 is actually '${vsys_0_actual}', not '${guest_full_vm_name_gateway}'."
         fi
         if [ ! "${guest_full_vm_name_workstation}" = "${vsys_1_actual}" ]; then
-          die 105 "${underline}VM Import:${nounderline} BUG: vsys1 is actually '${vsys_1_actual}', not '${guest_full_vm_name_workstation}'."
+          die 105 "VM Import: BUG: vsys1 is actually '${vsys_1_actual}', not '${guest_full_vm_name_workstation}'."
         fi
         log info "vsys_0_actual: ${vsys_0_actual}"
         log info "vsys_1_actual: ${vsys_1_actual}"
@@ -1650,7 +1648,7 @@ import_virtualbox() {
       kicksecure)
         vsys_0_actual=$(extract_vm_name_from_virtualbox_ova "${output}" 0) || true
         if [ ! "${guest_full_vm_name_kicksecure}" = "${vsys_0_actual}" ]; then
-          die 105 "${underline}VM Import:${nounderline} BUG: vsys0 is actually '${vsys_0_actual}', not '${guest_full_vm_name_kicksecure}'."
+          die 105 "VM Import: BUG: vsys0 is actually '${vsys_0_actual}', not '${guest_full_vm_name_kicksecure}'."
         fi
         log info "vsys_0_actual: ${vsys_0_actual}"
       ;;
@@ -1661,14 +1659,14 @@ import_virtualbox() {
 
   ## import VirtualBox image
   log_run notice run_as_target_user "${vboxmanage_locale_english[@]}" import "${directory_prefix}/${guest_file}.${guest_file_ext}" "${vbox_arg_general[@]}" || \
-    die 105 "${underline}VM Import:${nounderline} Failed to import virtual machines."
+    die 105 "VM Import: Failed to import virtual machines."
 
   ## VirtualBox does not accept any command to import a single virtual system
   ## out from an ova with multiple ones.
   ## https://forums.virtualbox.org/viewtopic.php?f=1&t=107965
   if [ -n "${import_only}" ] && [ "${import_only}" != "both" ]; then
     log_run notice run_as_target_user "${vboxmanage_locale_english[@]}" unregistervm "${vm_purge}" --delete ||
-      die 1 "${underline}VM Import:${nounderline} Failed to remove extraneous VM '${vm_purge}'."
+      die 1 "VM Import: Failed to remove extraneous VM '${vm_purge}'."
   fi
 
   log notice "VM Import: 'success'"
@@ -1719,7 +1717,7 @@ start_virtualbox_vm() {
       log_run notice vboxmanage startvm "${guest_full_vm_name_kicksecure}" || virtualbox_start_failed
       ;;
   esac
-  log notice "${underline}Virtual Machine Startup Result:${nounderline} 'success'"
+  log notice "Virtual Machine Startup Result: 'success'"
 }
 
 
@@ -1749,7 +1747,7 @@ virtualbox_start_failed() {
   if [ "${user_warned_potential_startup_issue}" = "true" ]; then
     likely_cause="- This is likely happening due to the warnings that have been reported above."
   fi
-  die 106 "${underline}Virtual Machine Startup Result:${nounderline} ${red}${bold}FAIL${nobold}${nocolor}
+  die 106 "Virtual Machine Startup Result: FAIL
   ${likely_cause}
   - The installer succeeded with download and import, but
   - failed to start the virtual machines (VMs).
@@ -1845,10 +1843,10 @@ write_sources_debian() {
   file="${2}"
   signed_by_key="${3}"
 
-  test -e "${signed_by_key}" || die 1 "${underline}Sources List Writer:${nounderline} signed-by key missing: '${signed_by_key}'"
+  test -e "${signed_by_key}" || die 1 "Sources List Writer: signed-by key missing: '${signed_by_key}'"
 
   printf '%s\n' "${url}" | root_cmd tee -- "${file}" ||
-    die 1 "${underline}Sources List Writer:${nounderline} Failed to write to file: '${file}'"
+    die 1 "Sources List Writer: Failed to write to file: '${file}'"
 
   root_cmd chmod o+r -- "${file}"
 }
@@ -1944,7 +1942,8 @@ options kvm enable_virt_at_load=0" \
   elif [ "${kvm_variant}" = 'none' ]; then
     root_cmd_loglevel=notice root_cmd modprobe -- 'kvm' || kvm_kernel_module_reload_success='false'
   else
-    root_cmd_loglevel=notice root_cmd modprobe -- 'kvm' "${kvm_variant}" || kvm_kernel_module_reload_success='false'
+    ## '--all', because modprobe otherwise takes the second name as a parameter of the first module.
+    root_cmd_loglevel=notice root_cmd modprobe --all -- 'kvm' "${kvm_variant}" || kvm_kernel_module_reload_success='false'
   fi
 
   if [ "${kvm_kernel_module_reload_success}" = 'false' ]; then
@@ -2055,7 +2054,7 @@ install_package_debian_common() {
 
   dpkg_audit_output="$(dpkg --audit 2>&1)" || true
   if [ -n "${dpkg_audit_output}" ]; then
-    die 1 "${underline}DPKG Audit Test Result:${nounderline} ${red}${bold}'FAIL'${nobold}${nocolor}
+    die 1 "DPKG Audit Test Result: 'FAIL'
 - What happened in simple terms? This installer has performed a check to ensure it's sane to proceed, which has failed.
 - What exactly happened? The command 'dpkg --audit' generated output, signaling a system issue.
 - What was the expected behavior? The 'dpkg --audit' command should execute without producing any output.
@@ -2079,7 +2078,7 @@ If that doesn't resolve the issue, consider reaching out to your operating syste
   if [ "${dev}" = "1" ]; then
     for sources_list_d_file in /etc/apt/sources.list /etc/apt/sources.sources /etc/apt/sources.list.d/*; do
       if [ -f "${sources_list_d_file}" ]; then
-        cat -- "${sources_list_d_file}"
+        NO_COLOR=1 stcat -- "${sources_list_d_file}"
       fi
     done
   fi
@@ -2120,10 +2119,10 @@ add_user_to_vbox_group() {
 
   if [ "${debian_derivative_detected}" = "1" ]; then
     root_cmd adduser "${id_of_user}" "${virtualbox_linux_user_group}" || \
-      die 1 "${underline}Linux Group Configuration: adduser to Linux user group virtualbox:${nounderline} Failed to add user '${id_of_user}' to group '${virtualbox_linux_user_group}'."
+      die 1 "Linux Group Configuration: adduser to Linux user group virtualbox: Failed to add user '${id_of_user}' to group '${virtualbox_linux_user_group}'."
   else
     root_cmd usermod --append --groups "${virtualbox_linux_user_group}" "${id_of_user}" || \
-      die 1 "${underline}Linux Group Configuration: adduser to Linux user group virtualbox:${nounderline} Failed to add user '${id_of_user}' to group '${virtualbox_linux_user_group}'."
+      die 1 "Linux Group Configuration: adduser to Linux user group virtualbox: Failed to add user '${id_of_user}' to group '${virtualbox_linux_user_group}'."
   fi
 }
 
@@ -2134,7 +2133,7 @@ install_virtualbox_fedora_common_end() {
     if [ "${dry_run_skip_commands}" = "1" ]; then
       log error "Failed to locate 'vboxmanage' program. Ignoring via '--dry-run' option."
     else
-      die 1 "${underline}vboxmanage test:${nounderline} Failed to locate 'vboxmanage' program."
+      die 1 "vboxmanage test: Failed to locate 'vboxmanage' program."
     fi
   fi
 
@@ -2149,7 +2148,7 @@ install_virtualbox_debian_common_end() {
     if [ "${dry_run_skip_commands}" = "1" ]; then
       log error "Failed to locate 'vboxmanage' program. - Ignoring via '--dry-run' option."
     else
-      die 1 "${underline}vboxmanage test:${nounderline} Failed to locate 'vboxmanage' program."
+      die 1 "vboxmanage test: Failed to locate 'vboxmanage' program."
     fi
   fi
 
@@ -2166,7 +2165,7 @@ kernel_modules_check() {
   if [ ! -e /dev/vboxdrv ]; then
     kernel_module_has_been_loaded=false
     user_warned_potential_startup_issue=true
-    log warn "${underline}VirtualBox Kernel Module Loaded Test Result${nounderline}: 'no' - file '/dev/vboxdrv' does not exist. This probably means that the 'vboxdrv' kernel module has not been loaded yet."
+    log warn "VirtualBox Kernel Module Loaded Test Result: 'no' - file '/dev/vboxdrv' does not exist. This probably means that the 'vboxdrv' kernel module has not been loaded yet."
   else
     kernel_module_has_been_loaded=true
     log info "VirtualBox Kernel Module Loaded Test Result: 'yes' - file '/dev/vboxdrv' exists."
@@ -2178,7 +2177,7 @@ kernel_modules_check() {
     log info "VirtualBox Kernel Module Signer: '${kernel_module_signer}'"
   else
     user_warned_potential_startup_issue=true
-    log warn "${underline}VirtualBox Kernel Module Signer${nounderline}: '${kernel_module_signer}'"
+    log warn "VirtualBox Kernel Module Signer: '${kernel_module_signer}'"
   fi
 
   ## Debugging.
@@ -2188,7 +2187,7 @@ kernel_modules_check() {
     log info "VirtualBox Kernel Module modprobe output: '${kernel_module_modprobe_output}'"
   else
     user_warned_potential_startup_issue=true
-    log warn "${underline}VirtualBox Kernel modprobe output${nounderline}: '${kernel_module_modprobe_output}'"
+    log warn "VirtualBox Kernel modprobe output: '${kernel_module_modprobe_output}'"
   fi
 }
 
@@ -2483,7 +2482,7 @@ install_repositories_for_virtualbox_on_debian() {
     ## tor by other means to ensure a working connection (bridges, proxy etc).
     log info "APT is supposed to be torified, checking if package apt-transport-tor is installed."
     test_pkg apt-transport-tor ||
-      die 1 "${underline}Torified APT Test Result:${nounderline} APT is supposed to be torified, but package apt-transport-tor is not installed. Please install."
+      die 1 "Torified APT Test Result: APT is supposed to be torified, but package apt-transport-tor is not installed. Please install."
   fi
 
   ## If user has onion repositories configured, prefer it.
@@ -2642,7 +2641,7 @@ Signed-By: ${oracle_signedby_debsource}"
   #  return 0
   #fi
   #
-  #die 1 "${underline}Repository Add:${nounderline} Unsupported distribution codename: '${distro_codename_real}'!"
+  #die 1 "Repository Add: Unsupported distribution codename: '${distro_codename_real}'!"
 }
 
 
@@ -2782,7 +2781,7 @@ Package: *
 Pin: release n=sid
 Pin-Priority: 25
 " | root_cmd tee -- "${file}" ||
-    die 1 "${underline}APT Preferences Configuration Writer:${nounderline} Failed to write to file: '${file}'"
+    die 1 "APT Preferences Configuration Writer: Failed to write to file: '${file}'"
 
   if [ "${use_deb822_sources}" = 'yes' ]; then
     log notice "APT Repository Configuration: Adding 'unstable' ${connection_type_debsource} repository to ${unstable_file_deb822source}"
@@ -2952,7 +2951,7 @@ install_virtualbox_fedora() {
     update_sources
     #check_upgrades_simulation
     get_virtualbox_version_fedora || die 2 "\
-${underline}VirtualBox Package Version Detection:${nounderline} 'FAIL'"
+VirtualBox Package Version Detection: 'FAIL'"
   fi
 
   ## This is to make sure loglevel info message is shown:
@@ -3033,7 +3032,7 @@ install_virtualbox_debian_common_begin() {
   install_repositories_for_virtualbox_on_debian
   update_sources
   check_upgrades_simulation
-  get_virtualbox_version_debian || die 2 "${underline}VirtualBox Package Version Detection:${nounderline} 'FAIL'"
+  get_virtualbox_version_debian || die 2 "VirtualBox Package Version Detection: 'FAIL'"
 
 }
 
@@ -3132,7 +3131,7 @@ check_license() {
         --no-label "Disagree" \
         --output-fd 1 \
         --yesno "${license}" 640 480 || return 1
-      log notice "${underline}License Check:${nounderline} 'success' - User has accepted the license."
+      log notice "License Check: 'success' - User has accepted the license."
       ;;
     whiptail)
       ## When text is too long and scrolltext is needed, the yesno box
@@ -3144,7 +3143,7 @@ check_license() {
         --yes-button "Agree" \
         --no-button "Disagree" \
         --yesno "${license}" 24 80 || return 1
-      log notice "${underline}License Check:${nounderline} 'success' - User has accepted the license."
+      log notice "License Check: 'success' - User has accepted the license."
       ;;
     *)
       printf '%s\n' "${license}"
@@ -3152,10 +3151,10 @@ check_license() {
       read -r license_agreement
       case "${license_agreement}" in
         [yY][eE][sS])
-          log notice "${underline}License Check:${nounderline} 'success' - User has accepted the license."
+          log notice "License Check: 'success' - User has accepted the license."
           ;;
         *)
-          log warn "${underline}License Check:${nounderline} User replied: '${license_agreement}'"
+          log warn "License Check: User replied: '${license_agreement}'"
           return 1
           ;;
       esac
@@ -3274,7 +3273,7 @@ get_system_stat() {
     free_space_required live_status_detected live_status_extra_message
 
   if [ "${arch}" != "x86_64" ]; then
-    die 101 "${underline}Architecture Check:${nounderline} Only supported architecture is 'x86_64', yours is: '${arch}'."
+    die 101 "Architecture Check: Only supported architecture is 'x86_64', yours is: '${arch}'."
   fi
 
   ## https://www.whonix.org/wiki/RAM#Whonix_RAM_and_VRAM_Defaults
@@ -3295,7 +3294,7 @@ get_system_stat() {
     min_ram_mb="1024"
   fi
 
-  has awk || die 1 "${underline}Architecture Check:${nounderline} Package 'gawk' is missing. Please install."
+  has awk || die 1 "Architecture Check: Package 'gawk' is missing. Please install."
   ## 4GB RAM machine reports 3844Mi and 4031MB
   ## /proc/meminfo replies in kB
   ## https://ux.stackexchange.com/a/13850
@@ -3305,7 +3304,7 @@ get_system_stat() {
   ## capped to 4200MB to report that 4GB RAM on the host is too little
   if [ "${total_mem}" -lt "4200" ]; then
     user_warned_potential_startup_issue=true
-    log warn "${underline}Minimum RAM Check:${nounderline} Your systems has a low amount of total RAM: '${total_mem} MB'"
+    log warn "Minimum RAM Check: Your systems has a low amount of total RAM: '${total_mem} MB'"
     if [ "${virtualbox_only}" != "1" ]; then
       log warn "  - For more information, refer to:"
       log warn "  ${url_version_domain}/wiki/RAM"
@@ -3355,7 +3354,7 @@ get_system_stat() {
     live_status_detected="$(live-status-detected)" || true
     if [ "${live_status_detected}" = "true" ]; then
       log warn "Live Mode Detected: Yes, live mode detected. Unusual. Most users use this installer in persistent mode. But can be OK."
-      live_status_extra_message="  - ${underline}Live Mode detected:${nounderline} Yes. NOTE:
+      live_status_extra_message="  - Live Mode detected: Yes. NOTE:
 
 Running this installer in Live Mode will usually not work unless the system has a huge amount of RAM. Booting into persistent mode is recommended for using this installer.
 
@@ -3371,7 +3370,7 @@ Running this installer in Live Mode will usually not work unless the system has 
       log info "Live Mode Detected: No, live mode not detected, ok."
     else
       log info "Live Mode Detected: Detection failed."
-      live_status_extra_message="  - ${underline}Live Mode detected:${nounderline} 'Detection failed.'"
+      live_status_extra_message="  - Live Mode detected: 'Detection failed.'"
     fi
   else
     log info "Live Mode Detected: Skipped, because live-status-detected (from helper-scripts) is unavailable, ok."
@@ -3382,10 +3381,10 @@ Running this installer in Live Mode will usually not work unless the system has 
   if [ "${dry_run_skip_commands}" != "1" ] \
     && [ "${free_space_available}" -lt "${free_space_required}" ]; then
     die 101 "\
-${underline}Free Disk Space Check Result:${nounderline} 'FAIL.' - Insufficient free disk space!
+Free Disk Space Check Result: 'FAIL.' - Insufficient free disk space!
 
-  - ${underline}available:${nounderline} '${free_space_available}G'
-  - ${underline}required :${nounderline} '${free_space_required}G'
+  - available: '${free_space_available}G'
+  - required : '${free_space_required}G'
 ${live_status_extra_message}
 
 Debugging information:
@@ -3537,7 +3536,7 @@ torify_conn_maybe() {
     fi
   fi
   check_tor_proxy || die 2 "\
-${underline}Check Tor Proxy:${nounderline} 'FAIL'
+Check Tor Proxy: 'FAIL'
 
 Unable to connect to Tor SOCKS proxy.
 
@@ -3570,6 +3569,8 @@ get_version() {
   cmd_raw_version=(
     'curl' "${curl_transfer_proxy[@]}"
     "${curl_opt_ssl[@]}"
+    ## Report an HTTP error as such, not as an oversized or invalid version.
+    '--fail'
     '--max-time' "${transfer_max_time_small_file}"
     '--max-filesize' "${transfer_size_small_file}"
     '--url' "${1}"
@@ -3590,17 +3591,16 @@ get_version() {
   raw_version="$("${cmd_raw_version[@]}")"
   ## First line only.
   guest_version="$(printf '%s' "${raw_version}" | head -n 1)"
-  guest_version="$(printf '%s' "${guest_version}" | sed "s/<.*//")"
   ## Distrust the API version
   ## Block anything that is not made purely out of numbers and dots
   ## Not printing queried version to avoid it showing a very long version
   ## that could inhibit the user from seeing the error message.
   ## The user would still see a failed exit code.
   [ -n "${guest_version%%*[^0-9.]*}" ] ||
-    die 1 "${underline}Version Check Result:${nounderline} Invalid guest version: contains unexpected characters."
+    die 1 "Version Check Result: Invalid guest version: contains unexpected characters."
   ## block string containing more than 12 chars
   [ "${#guest_version}" -le 12 ] ||
-    die 1 "${underline}Version Check Result:${nounderline} Invalid guest version: contains more than 12 characters."
+    die 1 "Version Check Result: Invalid guest version: contains more than 12 characters."
 }
 
 
@@ -3686,7 +3686,7 @@ download_files() {
   log info "Download: Checking if files exists locally..."
 
   if ! files_already_downloaded_check ; then
-    die 103 "${underline}Download:${nounderline} Failed to download files."
+    die 103 "Download: Failed to download files."
   fi
 
   log_time
@@ -3728,12 +3728,12 @@ get_virtualization() {
       ;;
     none)
       user_warned_potential_startup_issue=true
-      log warn "${underline}Virtualization Support Test:${nounderline} ${red}${bold}'FAIL'${nobold}${nocolor} - No virtualization flag found."
+      log warn "Virtualization Support Test: 'FAIL' - No virtualization flag found."
       virt_detection_success=false
       ;;
     *)
       user_warned_potential_startup_issue=true
-      log warn "${underline}Virtualization Support Test:${nounderline} ${red}${bold}'FAIL'${nobold}${nocolor} - Unknown virtualization flag. (Use '--log-level=info' for potentially privacy sensitive details.)"
+      log warn "Virtualization Support Test: 'FAIL' - Unknown virtualization flag. (Use '--log-level=info' for potentially privacy sensitive details.)"
       log info "cpu_brand: '${brand}' virt_flag: '${virt_flag}'"
       virt_detection_success=false
       ;;
@@ -3830,7 +3830,7 @@ get_virtualization() {
   msr="/dev/cpu/0/msr"
   if root_cmd [ ! -r "${msr}" ]; then
     root_cmd_loglevel=notice root_cmd modprobe msr ||
-      die 1 "${underline}modprobe:${nounderline} Could not add module 'msr' to the kernel."
+      die 1 "modprobe: Could not add module 'msr' to the kernel."
   fi
   if root_cmd [ ! -r "${msr}" ]; then
     log error "Cannot read: '${msr}'"
@@ -3878,8 +3878,7 @@ get_download_links() {
   local site_clearnet_whonix site_onion_whonix site_clearnet_kicksecure \
     site_onion_kicksecure site_clearnet site_onion site_download_clearnet \
     site_download_onion protocol_prefix_clearnet protocol_prefix_onion \
-    url_download_clearnet url_download_onion url_download url_version_template \
-    url_version_prefix url_version_suffix
+    url_download_clearnet url_download_onion url_download url_version_endpoint
 
   ## Set upstream links as base, especially for API.
   ## clearnet project domain
@@ -3957,7 +3956,7 @@ get_download_links() {
       url_origin="${protocol_prefix_onion}://www.${site_onion}"
       ## URL to download files from.
       [ -n "${site_download_onion}" ] ||
-        die 1 "${underline}Mirror Selection:${nounderline} Mirror ${mirror} doesn't provide an onion service."
+        die 1 "Mirror Selection: Mirror ${mirror} doesn't provide an onion service."
       url_download="${url_download_onion}"
       ## Used to query version number.
       url_version_domain="http://www.${site_onion}"
@@ -3980,9 +3979,9 @@ get_download_links() {
   case "${hypervisor}" in
     virtualbox)
       if [ "${testers}" = "1" ]; then
-        url_version_template="VersionTesters"
+        url_version_endpoint="version-testers.txt"
       else
-        url_version_template="VersionNew"
+        url_version_endpoint="version-stable.txt"
       fi
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/ova"
@@ -3993,11 +3992,10 @@ get_download_links() {
 
     kvm)
       if [ "${testers}" = "1" ]; then
-        die 1 "${underline}Version Selection:${nounderline} KVM does not have testers version."
-        #url_version_template=""
-      else
-        url_version_template="Version_KVM"
+        die 1 "Version Selection: KVM does not have testers version."
       fi
+      ## KVM images share the stable version number.
+      url_version_endpoint="version-stable.txt"
       ## url directory to find files of the selected hypervisor
       url_domain="${url_download}/libvirt"
       ## image file extension
@@ -4007,9 +4005,8 @@ get_download_links() {
       ;;
   esac
 
-  url_version_prefix="w/index.php?title=Template:"
-  url_version_suffix="&stable=0&action=raw"
-  url_version="${url_version_domain}/${url_version_prefix}${url_version_template}${url_version_suffix}"
+  ## https://www.kicksecure.com/wiki/API
+  url_version="${url_version_domain}/wiki/api/${url_version_endpoint}"
 }
 
 
@@ -4092,7 +4089,7 @@ check_signature_test() {
   if run_sqv --keyring="${signing_keyring_file}" \
     -- "${image}.asc" "${selftest_file}" 2>/dev/null; then
     run_as_target_user "${safe_rm_cmd[@]}" -f -- "${selftest_file}"
-    die 104 "${underline}OpenPGP Signature Verification (unit test):${nounderline} 'FAIL' - received a zero as exit code, expected non-zero."
+    die 104 "OpenPGP Signature Verification (unit test): 'FAIL' - received a zero as exit code, expected non-zero."
   fi
   run_as_target_user "${safe_rm_cmd[@]}" -f -- "${selftest_file}"
   log info "Received expected non-zero exit code from unit test."
@@ -4118,7 +4115,7 @@ check_integrity() {
   ## cryptographically bound to the requested version name. Do NOT re-add a
   ## manifest / hash-binding step -- that was explicitly reverted.
   check_signature "${image}" \
-    || die 104 "${underline}OpenPGP Signature Verification:${nounderline} 'FAIL'"
+    || die 104 "OpenPGP Signature Verification: 'FAIL'"
 
   check_signature_test "${image}"
 
@@ -4156,7 +4153,7 @@ main() {
     log notice "If you wish to cancel installation, press Ctrl+C."
   fi
   ## The license function sleeps for some seconds to give time to abort
-  check_license || die 100 "${underline}License Check:${nounderline} User declined the license."
+  check_license || die 100 "License Check: User declined the license."
 
   log_time
 
@@ -4187,7 +4184,7 @@ main() {
       done
       log info "Executing: $ ${cmd_check_internet[*]}"
       "${cmd_check_internet[@]}" >/dev/null ||
-        die $? "${underline}Connectivity Test Result:${nounderline} 'FAIL' - Cannot connect, perhaps no internet?"
+        die $? "Connectivity Test Result: 'FAIL' - Cannot connect, perhaps no internet?"
       log notice "Connectivity Test Result: 'success'"
     fi
     get_version "${url_version}"
@@ -4199,7 +4196,7 @@ main() {
 
     ## Check again for download flag after version was queried.
     if should_download; then
-      download_files || die 103 "${underline}Download:${nounderline} Failed to download files."
+      download_files || die 103 "Download: Failed to download files."
     fi
   else
     if [ "${virtualbox_only}" = "1" ]; then
@@ -4444,7 +4441,7 @@ parse_name() {
 
 
 set_variables() {
-  id_of_user="$(id --name --user)" || die 1 "${underline}Linux user ID check:${nounderline} Failed to run: 'id --name --user'"
+  id_of_user="$(id --name --user)" || die 1 "Linux user ID check: Failed to run: 'id --name --user'"
 }
 
 
@@ -4823,9 +4820,9 @@ log_term_and_file() {
 
 welcome() {
   if [ "${virtualbox_only}" = "1" ]; then
-    log notice "${underline}Installer:${nounderline} ${bold}'VirtualBox Installer'${nobold}"
+    log notice "Installer: 'VirtualBox Installer'"
   else
-    log notice "${underline}Installer:${nounderline} ${bold}'${guest_pretty} ${interface_name} for ${hypervisor_pretty} Installer'${nobold}"
+    log notice "Installer: '${guest_pretty} ${interface_name} for ${hypervisor_pretty} Installer'"
   fi
 
   log notice "Saving user log to: '${log_file_user}'"
@@ -4836,7 +4833,7 @@ welcome() {
 }
 
 end_installer() {
-  log notice "Installer Result: ${green}${bold}'SUCCESS'${nobold}${nocolor}"
+  log notice "Installer Result: 'SUCCESS'"
   end_exit
 }
 
@@ -4886,63 +4883,34 @@ run_installer() {
 }
 
 
-## lockfile.sh self-locks under the ROOT-OWNED "${FLOCKER_RUN_DIR_BASE:-/run/flocker}"
-## /${EUID}. In a login session helper-scripts' user-runtime-dir@.service drop-in
-## has already created it; but this installer runs NON-root (not_as_root), and
-## outside a session (vanilla host without the drop-in, image build) the dir is
-## absent, so the inlined lockfile.sh would FAIL CLOSED. Provision it late, as
-## root, with the SAME primitive helper-scripts uses -- plain dirs, no mount (the
-## degraded form lockfile.sh's own ownership/symlink guard accepts). The primitive
-## is sourced/inlined (per_uid_runtime_mount_main); declare -f ships it into the
-## root shell so the self-contained standalone needs no per-uid-runtime-mount on
-## PATH. Root-owned-parent threat model preserved: only root creates the entry.
-provision_flocker_lock_dir() {
-  local flocker_base flocker_dir flocker_provision_prog
-  flocker_base="${FLOCKER_RUN_DIR_BASE:-/run/flocker}"
-  flocker_dir="${flocker_base}/${EUID}"
-  ## Already present and caller-owned (session drop-in or a prior run): no sudo.
-  if [ -d "${flocker_dir}" ] && [ ! -L "${flocker_dir}" ] && [ -O "${flocker_dir}" ]; then
-    return 0
-  fi
-  ## Root self-provisions inside lockfile.sh; nothing to do here.
-  if [ "${EUID}" = "0" ]; then
-    return 0
-  fi
-  ## Pass the base + uid as POSITIONAL ARGS ("$1"/"$2"), never spliced into the
-  ## program text: FLOCKER_RUN_DIR_BASE is an env override, so interpolating it
-  ## into the root 'bash -c' would let shell metacharacters run AS ROOT. As args
-  ## they are data; per_uid_runtime_mount_main's own --path/--uid validation
-  ## rejects a bad value with a clean error. The declare -f body is our own code.
-  flocker_provision_prog="$(declare -f per_uid_runtime_mount_main run_base_is_sane)"
-  ## SC2016: "$1"/"$2" are the INNER 'bash -c' positional params (the base + uid
-  ## passed below), and must stay literal in this outer shell -- not expand here.
-  # shellcheck disable=SC2016
-  root_cmd_loglevel="echo" dry_run_skip_commands=0 root_cmd bash -c \
-    "${flocker_provision_prog}"'; per_uid_runtime_mount_main --mkdir-only --path "$1" --uid "$2"' \
-    _ "${flocker_base}" "${EUID}"
-}
-
-
 if was_executed "${BASH_SOURCE[0]}"; then
   true "INFO: Running the install script because it was executed."
-  LOCK_NAME="dist-installer-cli"
-  ## '-h'/'--help' and '-V'/'--version' are read-only: they exit in option parsing
-  ## before any install action, so run them WITHOUT the single-instance lock and
-  ## WITHOUT the (possibly sudo-prompting) lock-dir provisioning -- a host with no
-  ## flocker lock dir still prints help/version. Simple token scan; run_installer's
-  ## real getopt still validates every option.
-  case " ${*} " in
-    *" -h "*|*" --help "*|*" -V "*|*" --version "*)
-      run_installer "${@}"
+  ## Only as the sole argument: the value of another option can contain '--help'.
+  case "${#}:${1-}" in
+    1:-h|1:--help)
+      set_globals "${@}"
+      usage 0
+      ;;
+    1:-V|1:--version)
+      set_globals "${@}"
+      printf '%s\n' "${me} ${version}"
+      exit 0
       ;;
     *)
-      ## Ensure the lock dir exists, then re-exec under flock.
-      provision_flocker_lock_dir
+      ## Re-exec under flock. lockfile.sh self-creates its
+      ## ${XDG_RUNTIME_DIR:-/run/user/<uid>}/flocker-temp-folder lock dir on demand
+      ## (root creates /run/user/0 itself).
+      ##
+      ## Accepted limitation, by design: a non-root caller without a login session
+      ## has no /run/user/<uid> and gets an error. Do not add a fallback or create
+      ## a lock directory as root here; lockfile.sh explains why. Such a caller can
+      ## set XDG_RUNTIME_DIR to a directory it owns.
+      LOCK_NAME="dist-installer-cli"
       # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/lockfile.sh
       source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/lockfile.sh
-      run_installer "${@}"
       ;;
   esac
+  run_installer "${@}"
 else
   true "INFO: Not running the install script because it was sourced by another script."
 fi

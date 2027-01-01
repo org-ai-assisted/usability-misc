@@ -7,7 +7,16 @@ if [ -f /usr/libexec/helper-scripts/pre.bsh ]; then
    source /usr/libexec/helper-scripts/pre.bsh
 fi
 
-set -e
+# shellcheck source=../../helper-scripts/usr/libexec/helper-scripts/has.bsh
+source /usr/libexec/helper-scripts/has.bsh
+
+set -o errexit
+set -o nounset
+set -o pipefail
+set -o errtrace
+shopt -s inherit_errexit
+shopt -s shift_verbose
+export LC_ALL=C
 
 bisq_desktop_directories_workaround() {
    if [ -f "/var/lib/usability-misc/do_once/${FUNCNAME[0]}_version_1" ]; then
@@ -50,13 +59,13 @@ generate_grub_keyboard_layouts_maybe() {
       return 0
    fi
 
-   if ! command -v update-grub >/dev/null 2>&1; then
+   if ! has update-grub; then
       true "INFO: Skipping 'set-grub-keymap --build-all' because command 'update-grub' is unavailable, ok."
       return 0
    fi
 
    ## > /usr/bin/set-grub-keymap: ERROR: Cannot proceed with generating GRUB keymap because requirements are unavailable. The 'ckbcomp' program is unavailable in the PATH environment variable or not installed. Is package 'console-setup' or 'console-setup-mini' installed?
-   if ! command -v ckbcomp >/dev/null 2>&1; then
+   if ! has ckbcomp; then
       true "INFO: Skipping 'set-grub-keymap --build-all' because command 'ckbcomp' is unavailable, ok."
       return 0
    fi
@@ -83,8 +92,7 @@ shim_signed_mok_setup() {
       return 0
    fi
 
-   ## '--default-true': return true if detection fails
-   if ischroot --default-true ; then
+   if in-chroot-check ; then
       return 0
    fi
 
@@ -97,19 +105,19 @@ shim_signed_mok_setup() {
 
 true "
 #####################################################################
-## INFO: BEGIN: $DPKG_MAINTSCRIPT_PACKAGE $DPKG_MAINTSCRIPT_NAME $*
+## INFO: BEGIN: ${DPKG_MAINTSCRIPT_PACKAGE:-} ${DPKG_MAINTSCRIPT_NAME:-} $*
 #####################################################################
 "
 
-case "$1" in
+case "${1:-}" in
    configure)
-      true "INFO: Configuring $DPKG_MAINTSCRIPT_PACKAGE..."
+      true "INFO: Configuring ${DPKG_MAINTSCRIPT_PACKAGE:-}..."
 
       adduser --home /run/tunnel --no-create-home --quiet --system --group --shell /bin/false "tunnel" || true
 
       generate_grub_keyboard_layouts_maybe
 
-      true "INFO: End configuring $DPKG_MAINTSCRIPT_PACKAGE."
+      true "INFO: End configuring ${DPKG_MAINTSCRIPT_PACKAGE:-}."
 
       ;;
 
@@ -133,10 +141,10 @@ fi
 ## https://phabricator.whonix.org/T377
 ## Debian has no update-grub trigger yet:
 ## https://bugs.debian.org/481542
-if command -v update-grub >/dev/null 2>&1; then
+if has update-grub; then
    update-grub || \
-      echo "$DPKG_MAINTSCRIPT_PACKAGE $DPKG_MAINTSCRIPT_NAME ERROR: Running \
-'update-grub' failed with exit code $?. $DPKG_MAINTSCRIPT_PACKAGE is most \
+      printf '%s\n' "${DPKG_MAINTSCRIPT_PACKAGE:-} ${DPKG_MAINTSCRIPT_NAME:-} ERROR: Running \
+'update-grub' failed with exit code $?. ${DPKG_MAINTSCRIPT_PACKAGE:-} is most \
 likely only the trigger, not the cause. Unless you know this is not an issue, \
 you should fix running 'update-grub', otherwise your system might no longer \
 boot." >&2
@@ -144,13 +152,19 @@ fi
 
 true "INFO: debhelper beginning here."
 
+## debhelper-generated snippets reference unset positional args.
+## config-package-dev snippets pipe into 'grep -q', which 'pipefail' breaks.
+set +o nounset
+set +o pipefail
 #DEBHELPER#
+set -o pipefail
+set -o nounset
 
 true "INFO: Done with debhelper."
 
 true "
 #####################################################################
-## INFO: END  : $DPKG_MAINTSCRIPT_PACKAGE $DPKG_MAINTSCRIPT_NAME $*
+## INFO: END  : ${DPKG_MAINTSCRIPT_PACKAGE:-} ${DPKG_MAINTSCRIPT_NAME:-} $*
 #####################################################################
 "
 
